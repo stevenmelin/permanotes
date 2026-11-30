@@ -13,12 +13,12 @@ type Table = typeof TABLES[number];
 
 export interface SyncSettings { url: string; key: string }
 export type SyncPhase = 'not-set-up' | 'signed-out' | 'syncing' | 'synced' | 'offline' | 'error';
-export interface SyncStatus { phase: SyncPhase; message: string; email: string | null; problems: string[]; lastSynced: string | null; progress: number | null }
+export interface SyncStatus { phase: SyncPhase; message: string; email: string | null; problems: string[]; warnings: string[]; lastSynced: string | null; progress: number | null }
 
 const SETTINGS_KEY = 'pn.supabase';
 let client: SupabaseClient | null = null;
 let channel: RealtimeChannel | null = null;
-let status: SyncStatus = { phase: 'not-set-up', message: 'Sync is not set up — notes are saved on this device only.', email: null, problems: [], lastSynced: null, progress: null };
+let status: SyncStatus = { phase: 'not-set-up', message: 'Sync is not set up — notes are saved on this device only.', email: null, problems: [], warnings: [], lastSynced: null, progress: null };
 const listeners = new Set<(s: SyncStatus) => void>();
 export const onStatus = (fn: (s: SyncStatus) => void) => { listeners.add(fn); fn(status); return () => { listeners.delete(fn); }; };
 const setStatus = (p: Partial<SyncStatus>) => { status = { ...status, ...p }; for (const l of listeners) l(status); };
@@ -137,10 +137,14 @@ export async function syncNow(full = false): Promise<void> {
     setStatus({ phase: 'syncing', message: full ? 'Matching your other devices…' : 'Syncing…', progress: null });
     await pull(data.session.user.id, full);
     await push(data.session.user.id, problems);
+    const warnings = stuckAttachments().map((a) => a.stuck as string);
+    const notesOk = 'Notes are synced.';
     setStatus({
       phase: problems.length ? 'error' : 'synced',
-      message: problems.length ? `Synced, but ${problems.length} item(s) failed — see Settings > Sync problems.` : 'All changes synced.',
-      problems, lastSynced: new Date().toISOString(), progress: null,
+      message: problems.length ? `Synced, but ${problems.length} item(s) failed — see Settings > Sync problems.`
+        : warnings.length ? `${notesOk} ${warnings.length} picture/file${warnings.length > 1 ? 's' : ''} from this device couldn't upload — see Settings.`
+        : 'All changes synced.',
+      problems, warnings, lastSynced: new Date().toISOString(), progress: null,
     });
   } catch (e) {
     const msg = errText(e);
@@ -223,28 +227,60 @@ async function pull(_userId: string, full = false) {
 
 // ---------- push ----------
 const strip = <T extends object>(o: T) => {
-  const { dirty: _d, synced_at: _s, has_blob: _h, conflicts: _c, ...rest } = o as T & { dirty?: unknown; synced_at?: unknown; has_blob?: unknown; conflicts?: unknown };
+  const { dirty: _d, synced_at: _s, has_blob: _h, conflicts: _c, stuck: _k, ...rest } = o as T & { dirty?: unknown; synced_at?: unknown; has_blob?: unknown; conflicts?: unknown; stuck?: unknown };
   return rest;
 };
+
+function attachmentPlace(a: AttachmentMeta): string {
+  const note = a.note_id ? state.notes.get(a.note_id) : undefined;
+  const kind = /^image\//.test(a.mime) ? 'Picture' : 'Attachment';
+  return note ? `${kind} in "${note.title || 'Untitled'}"` : `${kind} "${a.name}"`;
+}
+
+/** Attachments this device could not upload and stopped retrying. */
+export const stuckAttachments = () => [...state.attachments.values()].filter((a) => a.dirty && a.stuck && !a.deleted);
+
+/** Try parked attachments again (Settings › Retry). */
+export async function retryStuck(): Promise<void> {
+  const list = stuckAttachments();
+  if (list.length) await saveLocal('attachments', list.map((a) => ({ ...a, stuck: null })), true);
+  await syncNow();
+}
+
+/** Give up on a parked attachment: the picture stays missing, and sync stops warning about it. */
+export async function dropStuck(id: string): Promise<void> {
+  const a = state.attachments.get(id);
+  if (a) await saveLocal('attachments', [{ ...a, stuck: null, dirty: false }], true);
+  await syncNow();
+}
 
 async function push(userId: string, problems: string[]) {
   const c = requireClient();
 
-  const dirtyAtts = [...state.attachments.values()].filter((a) => a.dirty);
+  const dirtyAtts = [...state.attachments.values()].filter((a) => a.dirty && !a.stuck);
   let done = 0;
   for (const a of dirtyAtts) {
+    const where = attachmentPlace(a);
     try {
       if (!a.deleted) {
-        const blob = await db.getBlob(a.id);
-        if (!blob) throw new Error('file data is missing on this device');
-        const up = await c.storage.from(BUCKET).upload(`${userId}/${a.id}`, blob, { upsert: true, contentType: a.mime || 'application/octet-stream' });
-        if (up.error) throw new Error(`${up.error.message}${/exceed|size|too large|413/i.test(up.error.message) ? ' (Supabase free plan: 50 MB per file, 1 GB total)' : ''}`);
+        let data: { bytes: ArrayBuffer; type: string };
+        try { data = await db.getBytes(a.id); } catch (e) {
+          // Retrying can't bring the data back on this device: park it and say so once.
+          await saveLocal('attachments', [{ ...a, stuck: `${where}: ${errText(e)}. Open the note on the device where you added it, or insert the picture/file again.` }], true);
+          continue;
+        }
+        // Raw bytes, not a Blob: Safari can send an empty multipart body for a Blob (server answers 400).
+        const up = await c.storage.from(BUCKET).upload(`${userId}/${a.id}`, data.bytes, { upsert: true, contentType: a.mime || data.type || 'application/octet-stream' });
+        if (up.error) {
+          const raw = up.error as unknown as { statusCode?: string; error?: string };
+          throw new Error(`upload refused by the server: ${up.error.message}${raw.statusCode ? ` (code ${raw.statusCode}${raw.error ? `, ${raw.error}` : ''})` : ''}${/exceed|size|too large|413/i.test(up.error.message) ? ' — Supabase free plan: 50 MB per file, 1 GB total' : ''}`);
+        }
       }
       const { error } = await c.from('attachments').upsert({ ...strip(a), user_id: userId, storage_path: `${userId}/${a.id}` });
       if (error) throw new Error(error.message);
       await markClean('attachments', a);
     } catch (e) {
-      problems.push(`Attachment "${a.name}": ${errText(e).split('\n')[0]}`);
+      problems.push(`${where}: ${errText(e).split('\n')[0]}`);
     }
     done++;
     if (dirtyAtts.length > 5) setStatus({ message: `Uploading attachments ${done}/${dirtyAtts.length}…`, progress: done / dirtyAtts.length });

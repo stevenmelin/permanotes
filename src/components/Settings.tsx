@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { usingBuiltIn, getStatus, loadSettings, onStatus, saveSettings, signIn, signOut, storageUsage, syncNow, type SyncStatus } from '../lib/sync';
+import { usingBuiltIn, getStatus, loadSettings, onStatus, saveSettings, signIn, signOut, storageUsage, syncNow, retryStuck, stuckAttachments, dropStuck, type SyncStatus } from '../lib/sync';
 import { APP_VERSION, desktop } from '../lib/platform';
 import { errText, formatBytes } from '../lib/util';
 import { DEFAULT_SYNC } from '../config';
@@ -49,6 +49,15 @@ export function Settings({ onClose, onError }: { onClose: () => void; onError: (
         {status.problems.length > 0 && (
           <details open><summary>Sync problems ({status.problems.length})</summary>
             {status.problems.map((p, i) => <pre key={i} className="err">{p}</pre>)}
+          </details>
+        )}
+        {status.warnings.length > 0 && (
+          <details open><summary>Couldn't upload from this device ({status.warnings.length})</summary>
+            {status.warnings.map((p, i) => <pre key={i} className="stuck">{p}</pre>)}
+            <div className="row">
+              <button disabled={working} onClick={() => act(() => retryStuck())}>Retry</button>
+              <button disabled={working} onClick={() => act(async () => { for (const a of stuckAttachments()) await dropStuck(a.id); })}>Stop trying</button>
+            </div>
           </details>
         )}
         <p className="small">Attachments: {formatBytes(usage)} {usage > 900 * 1024 * 1024 && <b className="err"> — close to Supabase's free 1 GB file storage.</b>}</p>

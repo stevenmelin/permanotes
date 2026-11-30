@@ -302,13 +302,13 @@ export default function App() {
   };
 
   const syncLabel = !sync ? '' : sync.phase === 'syncing' ? `⟳ ${sync.progress != null ? Math.round(sync.progress * 100) + '%' : 'Syncing…'}`
-    : sync.phase === 'synced' ? '✓ Sync to Devices' : sync.phase === 'offline' ? '⚡ Offline' : sync.phase === 'error' ? '⚠ Sync to Devices' : 'Sign in to sync';
+    : sync.phase === 'synced' ? (sync.warnings.length ? `✓ Synced · ${sync.warnings.length} stuck` : '✓ Sync to Devices') : sync.phase === 'offline' ? '⚡ Offline' : sync.phase === 'error' ? '⚠ Sync to Devices' : 'Sign in to sync';
   const syncToAll = () => {
     if (!sync || sync.phase === 'not-set-up' || sync.phase === 'signed-out') { setShowSettings(true); return; }
     void run('Syncing to devices…', async () => { await syncToDevices(); say('This device now matches your other devices.'); });
   };
   const syncBadge = sync ? (
-    <button className={`sync ${sync.phase}`} title={`${sync.message}\nClick: make this device match your other devices.`} onClick={syncToAll} disabled={sync.phase === 'syncing'}>{syncLabel}</button>
+    <button className={`sync ${sync.phase}${sync.phase === 'synced' && sync.warnings.length ? ' stuck' : ''}`} title={`${sync.message}\nClick: make this device match your other devices.`} onClick={syncToAll} disabled={sync.phase === 'syncing'}>{syncLabel}</button>
   ) : null;
 
   const viewTitle = view.type === 'all' ? 'All notes' : view.type === 'trash' ? 'Trash' : view.type === 'tag' ? `#${view.tag}` : store.folderPath(view.id);

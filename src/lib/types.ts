@@ -47,6 +47,7 @@ export interface AttachmentMeta {
   dirty?: boolean;
   synced_at?: string | null;
   has_blob?: boolean; // blob is stored on this device
+  stuck?: string | null; // upload failed in a way retrying won't fix; not retried until the user taps Retry
 }
 
 export type Kind = 'folders' | 'notes' | 'attachments';

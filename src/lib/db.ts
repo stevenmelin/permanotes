@@ -59,12 +59,37 @@ export async function del(store: Store, key: string): Promise<void> {
   await wrap((await tx(store, 'readwrite')).delete(key));
 }
 
+// Stored as raw bytes, not as a Blob: iPhone Safari can lose the contents of Blobs kept in IndexedDB
+// (they read back empty or throw "WebKitBlobResource error"), which broke attachment uploads in 1.0.14.
+type StoredBytes = { pnBytes: ArrayBuffer; type: string };
+const isStoredBytes = (v: unknown): v is StoredBytes => !!v && typeof v === 'object' && (v as StoredBytes).pnBytes instanceof ArrayBuffer;
+
 export async function putBlob(id: string, blob: Blob): Promise<void> {
-  await wrap((await tx('blobs', 'readwrite')).put(blob, id));
+  const bytes = await blob.arrayBuffer();
+  const v: StoredBytes = { pnBytes: bytes, type: blob.type };
+  await wrap((await tx('blobs', 'readwrite')).put(v, id));
 }
 
 export async function getBlob(id: string): Promise<Blob | undefined> {
-  return wrap((await tx('blobs', 'readonly')).get(id)) as Promise<Blob | undefined>;
+  const v = await wrap((await tx('blobs', 'readonly')).get(id)) as unknown;
+  if (v == null) return undefined;
+  if (isStoredBytes(v)) return new Blob([v.pnBytes], { type: v.type });
+  return v as Blob; // older entries (1.0.14 and earlier)
+}
+
+/** The file's bytes, or a clear error if this device's copy can no longer be read. */
+export async function getBytes(id: string): Promise<{ bytes: ArrayBuffer; type: string }> {
+  const v = await wrap((await tx('blobs', 'readonly')).get(id)) as unknown;
+  if (v == null) throw new Error('its file data is missing on this device');
+  if (isStoredBytes(v)) return { bytes: v.pnBytes, type: v.type };
+  let bytes: ArrayBuffer;
+  try { bytes = await (v as Blob).arrayBuffer(); } catch (e) {
+    throw new Error(`this device can no longer read its file data (${e instanceof Error ? e.message : String(e)})`);
+  }
+  if (bytes.byteLength === 0 && (v as Blob).size !== 0) throw new Error('this device can no longer read its file data (it reads back empty)');
+  // re-save in the safe format so it can't be lost later
+  await wrap((await tx('blobs', 'readwrite')).put({ pnBytes: bytes, type: (v as Blob).type } satisfies StoredBytes, id));
+  return { bytes, type: (v as Blob).type };
 }
 
 export async function kvGet<T>(key: string): Promise<T | undefined> {

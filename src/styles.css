@@ -19,7 +19,8 @@ pre { white-space: pre-wrap; word-break: break-word; }
 header button { white-space: nowrap; }
 header { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel); }
 .brand { font-size: 17px; color: var(--accent); }
-.sync.synced { color: var(--ok); } .sync.error { color: var(--danger); border-color: var(--danger); } .sync.offline { color: #a66b00; }
+.sync.synced { color: var(--ok); } .sync.error { color: var(--danger); border-color: var(--danger); } .sync.offline { color: #a66b00; } .sync.synced.stuck { color: #a66b00; border-color: #a66b00; }
+pre.stuck { color: #a66b00; white-space: pre-wrap; }
 main { flex: 1; display: grid; grid-template-columns: 250px 300px minmax(0, 1fr); min-height: 0; min-width: 0; overflow: hidden; }
 main > * { min-width: 0; }
 header { overflow-x: auto; scrollbar-width: none; }

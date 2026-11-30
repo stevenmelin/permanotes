@@ -134,7 +134,7 @@ const bucket = /BUCKET = '(\w+)'/.exec(sync)?.[1];
 check(!!bucket && sql.includes(`values ('${bucket}'`), `schema.sql: storage bucket '${bucket}' not created`);
 // every column the client sends must exist
 const types = r('src/lib/types.ts');
-const localOnly = new Set(['dirty', 'synced_at', 'has_blob', 'conflicts']);
+const localOnly = new Set(['dirty', 'synced_at', 'has_blob', 'conflicts', 'stuck']);
 for (const [iface2, table] of [['Folder', 'folders'], ['Note', 'notes'], ['AttachmentMeta', 'attachments']]) {
   const body = types.slice(types.indexOf(`interface ${iface2} `), types.indexOf('}', types.indexOf(`interface ${iface2} `)));
   const cols = [...body.matchAll(/^\s+(\w+)\??:/gm)].map((m) => m[1]).filter((c) => !localOnly.has(c));
@@ -233,6 +233,15 @@ check(/deleteFolder\(id: string, keepNotes/.test(store2) && /askChoice\(`Delete 
 check(/Add to folder/.test(nl) && /addToFolder/.test(app2), 'right-click › Add to folder missing');
 check(/const folder_id: string \| null = null;/.test(r('src/lib/onenoteImport.ts')), 'OneNote import must not create Notebook/Section folders any more');
 check(/IMPORT_FOLDER_CUTOFF/.test(store2), 'old OneNote import folders are never flattened');
+
+// 1.0.15: an iPhone picture failed to upload every minute (400) and turned the whole sync button red
+const dbsrc = r('src/lib/db.ts');
+check(/pnBytes/.test(dbsrc) && /blob\.arrayBuffer\(\)/.test(dbsrc), 'attachment data must be stored as raw bytes (Safari loses Blobs kept in IndexedDB)');
+check(/db\.getBytes\(a\.id\)/.test(sync) && /upload\(`\$\{userId\}\/\$\{a\.id\}`, data\.bytes/.test(sync), 'attachments must upload raw bytes, not a Blob (Safari sends an empty multipart body)');
+check(/filter\(\(a\) => a\.dirty && !a\.stuck\)/.test(sync) && /stuck: `\$\{where\}/.test(sync), 'an attachment whose data is gone must be parked, not retried (and failed) every minute');
+check(/stuck: _k/.test(sync), 'the local-only "stuck" field must never be sent to Supabase');
+check(/retryStuck\(\)/.test(r('src/components/Settings.tsx')) && /dropStuck/.test(r('src/components/Settings.tsx')), 'Settings must offer Retry / Stop trying for stuck uploads');
+check(/sync\.warnings\.length/.test(app2), 'the sync button must show stuck uploads separately from real sync failures');
 check(!/notes\.some\(\(n\) => !n\.tags\.includes\('onenote'\)\)\) continue/.test(store2), 'one non-OneNote note must not block removing the OneNote folders (1.0.12 bug)');
 check(/\(desktop \|\| !narrow/.test(app2), 'tabs must show in a narrow desktop window (1.0.12 hid them)');
 
