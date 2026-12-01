@@ -198,3 +198,38 @@ mark.cv-ins { background: #a7e3a7; color: inherit; }
 .tab-x { border: none; background: transparent; padding: 0 4px; font-size: 14px; line-height: 1; color: var(--muted); }
 .tab-x:hover { background: var(--accent-soft); }
 .tab-new { border: none; background: transparent; padding: 4px 8px; margin-bottom: 2px; }
+
+/* ---- 1.0.16 toolbar: square icon buttons, grouped, with hover names ---- */
+.toolbar { align-items: center; gap: 4px; }
+.tb-group { display: inline-flex; gap: 2px; padding-left: 4px; margin-left: 2px; border-left: 1px solid var(--line); }
+.ib { width: 30px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-color: transparent; background: transparent; border-radius: 5px; }
+.ib:hover:not(:disabled) { border-color: var(--line); background: var(--bg); }
+.ib.on, .split.on > .ib { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.ib:disabled { opacity: .35; cursor: default; }
+.split { display: inline-flex; align-items: stretch; border-radius: 5px; }
+.split .caret { width: 15px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-color: transparent; background: transparent; border-radius: 5px; color: var(--muted); }
+.split .caret:hover { border-color: var(--line); background: var(--bg); }
+.tbsel { height: 30px; }
+.tbsel.para { max-width: 108px; }
+.tb-menu { position: fixed; z-index: 50; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 24px rgba(0,0,0,.18); padding: 4px; min-width: 190px; display: flex; flex-direction: column; max-height: 70vh; overflow-y: auto; }
+.tb-menu.wide { min-width: 0; }
+.tb-menu .mi { display: flex; align-items: center; gap: 8px; text-align: left; border: 0; background: transparent; padding: 6px 10px; border-radius: 5px; white-space: nowrap; }
+.tb-menu .mi:hover:not(:disabled) { background: var(--accent-soft); }
+.tb-menu .mi.on { font-weight: 600; color: var(--accent); }
+.tb-menu .ch { font-size: 11px; color: var(--muted); padding: 6px 10px 2px; text-transform: uppercase; letter-spacing: .04em; border-top: 1px solid var(--line); margin-top: 4px; }
+.colors { display: flex; flex-direction: column; padding: 2px; }
+.colors .ch:first-of-type { margin-top: 2px; }
+.colors .grid10, .colors .row10 { display: grid; grid-template-columns: repeat(10, 20px); gap: 3px; padding: 3px 8px; }
+.colors .grid10 { grid-auto-flow: row; }
+.sw { width: 20px; height: 20px; padding: 0; border: 1px solid rgba(0,0,0,.18); border-radius: 3px; }
+.sw:hover { outline: 2px solid var(--accent); outline-offset: 1px; border-color: transparent; }
+.colors .more { position: relative; margin-top: 4px; border-top: 1px solid var(--line); border-radius: 0; cursor: pointer; }
+.colors .more input { width: 26px; height: 20px; padding: 0; border: 0; background: none; cursor: pointer; margin-left: auto; }
+.app.narrow .ib { width: 34px; height: 34px; }
+.app.narrow .split .caret { height: 34px; width: 18px; }
+.app.narrow .tbsel { height: 34px; }
+
+/* snap divider */
+.ProseMirror hr.snap-divider { border: 0; height: 0; border-top: 3px double var(--accent); margin: 14px 0; position: relative; overflow: visible; }
+.ProseMirror hr.snap-divider::after { content: 'snap'; position: absolute; right: 0; top: -9px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); background: var(--panel); padding: 0 4px; }
+.ProseMirror hr.snap-divider.ProseMirror-selectednode { outline: 2px solid var(--accent-soft); }

@@ -103,7 +103,7 @@ check(/function InitializeUninstall[\s\S]*CloseRunningPermaNotes/.test(iss), 'un
 
 // 1.0.5: toolbar state (B on/off, font size box) must follow the cursor
 check(/shouldRerenderOnTransaction: true/.test(r('src/components/Editor.tsx')), 'editor must re-render on transactions or toolbar states go stale');
-check(/setFontSize/.test(r('src/components/Editor.tsx')) && /title="Font size"/.test(r('src/components/Editor.tsx')), 'font size control missing from toolbar');
+check(/setFontSize/.test(r('src/components/Editor.tsx')) && /title="Font size/.test(r('src/components/Editor.tsx')), 'font size control missing from toolbar');
 
 // per-device note text size: zoom only the note (not menus), stored locally, iPhone pinch hooked up
 check(/className="note-zoom" style=\{\{ zoom: noteZoom \}\}/.test(r('src/components/Editor.tsx')), 'note text size must zoom the note area only');
@@ -242,6 +242,20 @@ check(/filter\(\(a\) => a\.dirty && !a\.stuck\)/.test(sync) && /stuck: `\$\{wher
 check(/stuck: _k/.test(sync), 'the local-only "stuck" field must never be sent to Supabase');
 check(/retryStuck\(\)/.test(r('src/components/Settings.tsx')) && /dropStuck/.test(r('src/components/Settings.tsx')), 'Settings must offer Retry / Stop trying for stuck uploads');
 check(/sync\.warnings\.length/.test(app2), 'the sync button must show stuck uploads separately from real sync failures');
+
+// 1.0.16: simpler toolbar, Word-style colors, a,b,c lists, snap divider
+const ed16 = r('src/components/Editor.tsx'), tp = r('src/components/ToolbarParts.tsx'), snap = r('src/components/SnapDivider.ts');
+check(!/>Save \.pn</.test(ed16) && /'save-note'/.test(main), 'Save .pn belongs in the File menu, not the note toolbar');
+check(!/>H1<|>H2</.test(ed16) && /<option value="p">Paragraph<\/option>/.test(ed16), 'headings must live in the Paragraph style list');
+check(/title="Lettered list \(a, b, c\)"/.test(ed16) && /setNumbering\(editor, 'a'\)/.test(ed16), 'a, b, c list button missing');
+check(/recentColors/.test(tp) && /type="color"/.test(tp) && /Theme colors/.test(tp) && /Standard colors/.test(tp), 'color menus need theme, standard, recent and custom colors');
+check((ed16.match(/<ColorMenu kind="(text|highlight)"/g) || []).length === 2, 'both text color and highlight must use the full color menu');
+check(/aria-label=\{title\}/.test(tp) && /title=\{title\}/.test(tp), 'toolbar buttons must show their full name on hover');
+check(/SnapDivider,/.test(ed16) && /hr\[data-snap\]/.test(snap), 'snap divider is not registered in the editor');
+check(/insertSnapDivider\(editor\)/.test(ed16) && /scrollToSnap\(scroller\.current, true\)/.test(ed16), 'divider and Snap buttons must be wired');
+check(/snappedThisSession/.test(ed16) && /scrollToSnap\(el, false\)/.test(ed16), 'opening a note must jump to its snap divider');
+check(/={10,}/.test(snap), 'notes without a snap divider should snap to a typed ========== line');
+check(/<Strikethrough /.test(ed16), 'strikethrough needs the S-with-a-line icon');
 check(!/notes\.some\(\(n\) => !n\.tags\.includes\('onenote'\)\)\) continue/.test(store2), 'one non-OneNote note must not block removing the OneNote folders (1.0.12 bug)');
 check(/\(desktop \|\| !narrow/.test(app2), 'tabs must show in a narrow desktop window (1.0.12 hid them)');
 

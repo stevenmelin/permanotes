@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { EditorContent, useEditor, type Editor as TEditor } from '@tiptap/react';
+import { Extension } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { TableKit } from '@tiptap/extension-table';
 import { BulletList, TaskItem, TaskList } from '@tiptap/extension-list';
@@ -21,6 +22,9 @@ import { addAttachment, updateNote } from '../lib/store';
 import type { Note } from '../lib/types';
 import { pickFiles } from '../lib/platform';
 import { errText } from '../lib/util';
+import { ArrowDownToLine, Bold, Image as ImageIcon, IndentDecrease, IndentIncrease, Italic, Link, List, ListOrdered, ListTodo, Paperclip, Plus, Redo2, Save, Strikethrough, Table, Underline, Undo2 } from 'lucide-react';
+import { ColorMenu, IconButton, MenuButton, MenuItem, lastColor } from './ToolbarParts';
+import { SnapDivider, insertSnapDivider, scrollToSnap } from './SnapDivider';
 
 // Bullet lists remember their marker (disc, circle, square, dash, none) like OneNote.
 export const BULLET_STYLES = ['disc', 'circle', 'square', 'dash', 'none'] as const;
@@ -33,6 +37,20 @@ const StyledBulletList = BulletList.extend({
         renderHTML: (a: { bullet?: string | null }) => (a.bullet ? { 'data-bullet': a.bullet } : {}),
       },
     };
+  },
+});
+
+// Word's keys for bigger / smaller text (the A+ / A− buttons were folded into the size list)
+const FontSizeKeys = Extension.create({
+  name: 'pnFontSizeKeys',
+  addKeyboardShortcuts() {
+    const step = (dir: 1 | -1) => () => {
+      const ed = this.editor;
+      const n = Number(sizeValue(ed.getAttributes('textStyle').fontSize as string | undefined)) || 11;
+      const next = dir > 0 ? SIZES.find((x) => x > n) ?? n : [...SIZES].reverse().find((x) => x < n) ?? n;
+      return next === 11 ? ed.chain().focus().unsetFontSize().run() : ed.chain().focus().setFontSize(`${next}pt`).run();
+    };
+    return { 'Mod-Shift->': step(1), 'Mod-Shift-.': step(1), 'Mod-Shift-<': step(-1), 'Mod-Shift-,': step(-1) };
   },
 });
 
@@ -49,6 +67,8 @@ export const editorExtensions = [
   Indent,
   EmojiFontCleanup,
   ListJoin,
+  SnapDivider,
+  FontSizeKeys,
   Placeholder.configure({ placeholder: 'Start writing…' }),
 ];
 
@@ -67,8 +87,77 @@ function fontFamilyValue(ff?: string): string {
   return /^calibri$/i.test(first) ? 'default' : first;
 }
 
-const TEXT_COLORS: [string, string][] = [['Automatic', 'none'], ['Red', '#FA0000'], ['Orange', '#E36C0A'], ['Green', '#00A933'], ['Blue', '#0070C0'], ['Purple', '#7030A0'], ['Gray', '#747474']];
-const HIGHLIGHTS: [string, string][] = [['No highlight', 'none'], ['Yellow', 'yellow'], ['Green', 'lime'], ['Turquoise', 'aqua'], ['Pink', 'magenta'], ['Orange', 'orange']];
+const ICON = 16;
+const snappedThisSession = new Set<string>();
+
+function blockStyle(editor: TEditor): string {
+  for (const l of [1, 2, 3]) if (editor.isActive('heading', { level: l })) return `h${l}`;
+  return 'p';
+}
+
+const BULLET_CHOICES: [string, string][] = [['disc', '●  Bullet'], ['circle', '○  Circle'], ['square', '▪  Square'], ['dash', '–  Dash'], ['none', '    No bullet']];
+function setBullet(editor: TEditor, v: string) {
+  const ch = editor.chain().focus();
+  if (!editor.isActive('bulletList')) ch.toggleBulletList();
+  ch.updateAttributes('bulletList', { bullet: v === 'disc' ? null : v }).run();
+}
+
+const NUMBER_CHOICES: [string, string][] = [['1', '1, 2, 3'], ['a', 'a, b, c'], ['A', 'A, B, C'], ['i', 'i, ii, iii'], ['I', 'I, II, III']];
+const numType = (editor: TEditor) => ((editor.getAttributes('orderedList').type as string | null) ?? '1');
+/** Numbered (1, 2, 3) and lettered (a, b, c) buttons: turn the list on in that style, switch style, or turn it off if it's already that style. */
+function setNumbering(editor: TEditor, v: string) {
+  const ch = editor.chain().focus();
+  if (editor.isActive('orderedList')) {
+    if (numType(editor) === v) { ch.toggleOrderedList().run(); return; }
+  } else ch.toggleOrderedList();
+  ch.updateAttributes('orderedList', { type: v === '1' ? null : v }).run();
+}
+
+function ListSplitJoin({ editor, close }: { editor: TEditor; close: () => void }) {
+  const split = canSplitList(editor), join = canJoinListAbove(editor);
+  if (!split && !join) return null;
+  return <>
+    <div className="ch">List</div>
+    {split && <MenuItem onClick={() => { close(); editor.commands.focus(); splitListHere(editor); }}>Split list here (numbering restarts)</MenuItem>}
+    {join && <MenuItem onClick={() => { close(); editor.commands.focus(); joinListAbove(editor); }}>Join with the list above</MenuItem>}
+  </>;
+}
+
+function noteHasSnap(editor: TEditor): boolean {
+  let found = false;
+  editor.state.doc.descendants((n) => {
+    if (found) return false;
+    if (n.type.name === 'pnSnap' || (n.type.name === 'paragraph' && /^\s*={10,}\s*$/.test(n.textContent))) found = true;
+    return !found;
+  });
+  return found;
+}
+
+// Square-button icons that lucide doesn't have
+function ColorIcon({ kind, color }: { kind: 'text' | 'highlight'; color: string }) {
+  return (
+    <svg width={ICON} height={ICON} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+      {kind === 'text' ? <path d="M6 16 12 3l6 13M8.5 11h7" /> : <><path d="m9 11-5 5v2h4l5-5" /><path d="m21 5-3-3-9 9 3 3z" /></>}
+      <rect x="2" y="19" width="20" height="4" rx="1" fill={color} stroke={color === '#FFFFFF' ? '#999' : color} />
+    </svg>
+  );
+}
+function AbcIcon() {
+  return (
+    <svg width={ICON} height={ICON} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round">
+      <text x="1" y="9" fontSize="8.5" fontWeight="700" fill="currentColor" stroke="none" fontFamily="Arial, sans-serif">a.</text>
+      <text x="1" y="21" fontSize="8.5" fontWeight="700" fill="currentColor" stroke="none" fontFamily="Arial, sans-serif">b.</text>
+      <path d="M12 6h10M12 18h10" />
+    </svg>
+  );
+}
+function DividerIcon() {
+  return (
+    <svg width={ICON} height={ICON} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round">
+      <path d="M2 10h20M2 14h20" /><path d="M12 2v4M12 18v4" strokeWidth={1.6} />
+    </svg>
+  );
+}
 
 async function insertFiles(editor: TEditor, noteId: string, files: File[]) {
   for (const f of files) {
@@ -156,11 +245,27 @@ export function Editor({ note, onError, onExport, showToolbar, textWidth, onText
       editor.commands.setContent(html, { emitUpdate: false });
       setLoadIssues(failures);
       ready.current = true;
-      // back to where this note was last scrolled on this device (only when switching notes / opening the app)
+      // Opening the app / a note: jump to its snap divider (first time this session), otherwise back to
+      // where it was last scrolled on this device.
       if (switching || firstLoad.current) {
         firstLoad.current = false;
         const el = scroller.current;
-        if (el) { restoring.current = true; requestAnimationFrame(() => { restoreScroll(el, getScroll(`note:${note.id}`)); setTimeout(() => { restoring.current = false; }, 300); }); }
+        if (el) {
+          const snap = !snappedThisSession.has(note.id);
+          snappedThisSession.add(note.id);
+          restoring.current = true;
+          let userMoved = false;
+          const stop = () => { userMoved = true; };
+          el.addEventListener('wheel', stop, { once: true, passive: true });
+          el.addEventListener('touchstart', stop, { once: true, passive: true });
+          const place = () => {
+            if (userMoved) return;
+            if (!(snap && scrollToSnap(el, false))) restoreScroll(el, getScroll(`note:${note.id}`));
+          };
+          requestAnimationFrame(place);
+          setTimeout(place, 250); // again once pictures above it have loaded and pushed it down
+          setTimeout(() => { place(); restoring.current = false; el.removeEventListener('wheel', stop); el.removeEventListener('touchstart', stop); }, 900);
+        }
       }
     });
     return () => { cancelled = true; };
@@ -171,10 +276,15 @@ export function Editor({ note, onError, onExport, showToolbar, textWidth, onText
   useEffect(() => () => flush(), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!editor) return null;
-  const b = (label: string, title: string, run: () => void, active = false) => (
-    <button className={active ? 'tb on' : 'tb'} title={title} onMouseDown={(e) => { e.preventDefault(); run(); }}>{label}</button>
-  );
   const c = () => editor.chain().focus();
+  const hasSnap = editor.state.doc.content.size > 0 && noteHasSnap(editor);
+  const askLink = () => {
+    const prev = editor.getAttributes('link').href as string | undefined;
+    void askText('Link address (leave empty to remove the link)', prev ?? 'https://').then((url) => {
+      if (url === null) return;
+      if (url === '') c().unsetLink().run(); else c().extendMarkRange('link').setLink({ href: url }).run();
+    });
+  };
 
   return (
     <div className="editor">
@@ -189,73 +299,82 @@ export function Editor({ note, onError, onExport, showToolbar, textWidth, onText
           if (t.join(',') !== note.tags.join(',')) void updateNote(note.id, { tags: t }).catch((e) => onError(errText(e)));
         }} />
       {showToolbar && <div className="toolbar">
-        {b('B', 'Bold', () => c().toggleBold().run(), editor.isActive('bold'))}
-        {b('I', 'Italic', () => c().toggleItalic().run(), editor.isActive('italic'))}
-        {b('U', 'Underline', () => c().toggleUnderline().run(), editor.isActive('underline'))}
-        {b('S', 'Strikethrough', () => c().toggleStrike().run(), editor.isActive('strike'))}
-        {b('H1', 'Heading 1', () => c().toggleHeading({ level: 1 }).run(), editor.isActive('heading', { level: 1 }))}
-        {b('H2', 'Heading 2', () => c().toggleHeading({ level: 2 }).run(), editor.isActive('heading', { level: 2 }))}
-        {b('•', 'Bullet list', () => c().toggleBulletList().run(), editor.isActive('bulletList'))}
-        {b('1.', 'Numbered list', () => c().toggleOrderedList().run(), editor.isActive('orderedList'))}
-        {b('☑', 'Checklist', () => c().toggleTaskList().run(), editor.isActive('taskList'))}
-        {canSplitList(editor) && b('✂ Split list', 'Split list here — this line starts a new, separate list (numbering restarts at 1)', () => { editor.commands.focus(); splitListHere(editor); })}
-        {canJoinListAbove(editor) && b('⤒ Join lists', 'Join this list with the list above (numbering continues)', () => { editor.commands.focus(); joinListAbove(editor); })}
-        {b('⇤', 'Outdent — move selected text back (Shift+Tab)', () => { editor.commands.focus(); indentLess(editor); })}
-        {b('⇥', 'Indent — move selected text in (Tab)', () => { editor.commands.focus(); indentMore(editor); })}
-        {editor.isActive('bulletList') && (
-          <select className="tbsel" title="Bullet style" value={(editor.getAttributes('bulletList').bullet as string) ?? 'disc'}
-            onChange={(e) => c().updateAttributes('bulletList', { bullet: e.target.value === 'disc' ? null : e.target.value }).run()}>
-            <option value="disc">● Bullet</option><option value="circle">○ Circle</option><option value="square">▪ Square</option><option value="dash">– Dash</option><option value="none">(no bullet)</option>
-          </select>
-        )}
-        {editor.isActive('orderedList') && (
-          <select className="tbsel" title="Numbering style" value={(editor.getAttributes('orderedList').type as string) ?? '1'}
-            onChange={(e) => c().updateAttributes('orderedList', { type: e.target.value === '1' ? null : e.target.value }).run()}>
-            <option value="1">1, 2, 3</option><option value="a">a, b, c</option><option value="i">i, ii, iii</option><option value="A">A, B, C</option><option value="I">I, II, III</option>
-          </select>
-        )}
+        <select className="tbsel para" title="Text style" value={blockStyle(editor)}
+          onChange={(e) => { const v = e.target.value; if (v === 'p') c().setParagraph().run(); else c().setHeading({ level: Number(v.slice(1)) as 1 | 2 | 3 }).run(); }}>
+          <option value="p">Paragraph</option><option value="h1">Heading 1</option><option value="h2">Heading 2</option><option value="h3">Heading 3</option>
+        </select>
         <select className="tbsel" title="Font" value={fontFamilyValue(editor.getAttributes('textStyle').fontFamily as string | undefined)}
           onChange={(e) => { const v = e.target.value; if (v === 'default') c().unsetFontFamily().run(); else c().setFontFamily(v).run(); }}>
           <option value="default">Calibri</option>
           {FONTS.map((f) => <option key={f} value={f} style={{ fontFamily: f }}>{f}</option>)}
           {!['default', ...FONTS].includes(fontFamilyValue(editor.getAttributes('textStyle').fontFamily as string | undefined)) && <option value={fontFamilyValue(editor.getAttributes('textStyle').fontFamily as string | undefined)}>{fontFamilyValue(editor.getAttributes('textStyle').fontFamily as string | undefined)}</option>}
         </select>
-        <select className="tbsel size" title="Font size" value={sizeValue(editor.getAttributes('textStyle').fontSize as string | undefined)}
+        <select className="tbsel size" title="Font size (Ctrl+Shift+> bigger, Ctrl+Shift+< smaller)" value={sizeValue(editor.getAttributes('textStyle').fontSize as string | undefined)}
           onChange={(e) => { const v = e.target.value; if (v === '11') c().unsetFontSize().run(); else c().setFontSize(`${v}pt`).run(); }}>
           {SIZES.map((n) => <option key={n} value={String(n)}>{n}</option>)}
           {!SIZES.map(String).includes(sizeValue(editor.getAttributes('textStyle').fontSize as string | undefined)) && <option value={sizeValue(editor.getAttributes('textStyle').fontSize as string | undefined)}>{sizeValue(editor.getAttributes('textStyle').fontSize as string | undefined)}</option>}
         </select>
-        {b('A+', 'Bigger text', () => { const n = Number(sizeValue(editor.getAttributes('textStyle').fontSize as string | undefined)) || 11; const next = SIZES.find((x) => x > n) ?? n; c().setFontSize(`${next}pt`).run(); })}
-        {b('A−', 'Smaller text', () => { const n = Number(sizeValue(editor.getAttributes('textStyle').fontSize as string | undefined)) || 11; const prev = [...SIZES].reverse().find((x) => x < n) ?? n; if (prev === 11) c().unsetFontSize().run(); else c().setFontSize(`${prev}pt`).run(); })}
-        <select className="tbsel" title="Text color" value="" onChange={(e) => { const v = e.target.value; if (v === 'none') c().unsetColor().run(); else if (v) c().setColor(v).run(); }}>
-          <option value="">A Color</option>
-          {TEXT_COLORS.map(([n, v]) => <option key={v} value={v} style={{ color: v === 'none' ? undefined : v }}>{n}</option>)}
-        </select>
-        <select className="tbsel" title="Highlight" value="" onChange={(e) => { const v = e.target.value; if (v === 'none') c().unsetHighlight().run(); else if (v) c().setHighlight({ color: v }).run(); }}>
-          <option value="">🖍 Highlight</option>
-          {HIGHLIGHTS.map(([n, v]) => <option key={v} value={v}>{n}</option>)}
-        </select>
-        {b('▦', 'Insert table', () => c().insertTable({ rows: 3, cols: 3, withHeaderRow: false }).run())}
-        {editor.isActive('table') && <>
-          {b('+Row', 'Add row', () => c().addRowAfter().run())}
-          {b('+Col', 'Add column', () => c().addColumnAfter().run())}
-          {b('−Row', 'Delete row', () => c().deleteRow().run())}
-          {b('−Col', 'Delete column', () => c().deleteColumn().run())}
-          {b('✕▦', 'Delete table', () => c().deleteTable().run())}
-        </>}
-        {b('🔗', 'Link', () => {
-          const prev = editor.getAttributes('link').href as string | undefined;
-          void askText('Link address (leave empty to remove the link)', prev ?? 'https://').then((url) => {
-            if (url === null) return;
-            if (url === '') c().unsetLink().run(); else c().extendMarkRange('link').setLink({ href: url }).run();
-          });
-        }, editor.isActive('link'))}
-        {b('🖼', 'Insert image', () => { void pickFiles('image/*', true).then((f) => insertFiles(editor, note.id, f)).catch((e) => onError(errText(e))); })}
-        {b('📎', 'Attach file or audio', () => { void pickFiles('*/*', true).then((f) => insertFiles(editor, note.id, f)).catch((e) => onError(errText(e))); })}
-        {b('↶', 'Undo', () => c().undo().run())}
-        {b('↷', 'Redo', () => c().redo().run())}
-        <span className="spacer" />
-        <button className="tb" title="Save this note as a .pn file" onClick={onExport}>Save .pn</button>
+        <span className="tb-group">
+          <IconButton icon={<Bold size={ICON} />} title="Bold (Ctrl+B)" onClick={() => c().toggleBold().run()} active={editor.isActive('bold')} />
+          <IconButton icon={<Italic size={ICON} />} title="Italic (Ctrl+I)" onClick={() => c().toggleItalic().run()} active={editor.isActive('italic')} />
+          <IconButton icon={<Underline size={ICON} />} title="Underline (Ctrl+U)" onClick={() => c().toggleUnderline().run()} active={editor.isActive('underline')} />
+          <IconButton icon={<Strikethrough size={ICON} />} title="Strikethrough" onClick={() => c().toggleStrike().run()} active={editor.isActive('strike')} />
+        </span>
+        <span className="tb-group">
+          <MenuButton wide title={`Text color (click to use ${lastColor('text')})`} icon={<ColorIcon kind="text" color={lastColor('text')} />}
+            main={() => c().setColor(lastColor('text')).run()}>
+            {(close) => <ColorMenu kind="text" close={close} apply={(v) => (v ? c().setColor(v).run() : c().unsetColor().run())} />}
+          </MenuButton>
+          <MenuButton wide title={`Highlight (click to use ${lastColor('highlight')})`} icon={<ColorIcon kind="highlight" color={lastColor('highlight')} />}
+            main={() => c().setHighlight({ color: lastColor('highlight') }).run()}>
+            {(close) => <ColorMenu kind="highlight" close={close} apply={(v) => (v ? c().setHighlight({ color: v }).run() : c().unsetHighlight().run())} />}
+          </MenuButton>
+        </span>
+        <span className="tb-group">
+          <MenuButton title="Bullet list" icon={<List size={ICON} />} active={editor.isActive('bulletList')} main={() => c().toggleBulletList().run()}>
+            {(close) => <>
+              {BULLET_CHOICES.map(([v, label]) => <MenuItem key={v} active={editor.isActive('bulletList') && ((editor.getAttributes('bulletList').bullet as string | null) ?? 'disc') === v}
+                onClick={() => { close(); setBullet(editor, v); }}>{label}</MenuItem>)}
+              <ListSplitJoin editor={editor} close={close} />
+            </>}
+          </MenuButton>
+          <MenuButton title="Numbered list (1, 2, 3)" icon={<ListOrdered size={ICON} />} active={editor.isActive('orderedList') && numType(editor) !== 'a'} main={() => setNumbering(editor, '1')}>
+            {(close) => <>
+              {NUMBER_CHOICES.map(([v, label]) => <MenuItem key={v} active={editor.isActive('orderedList') && numType(editor) === v} onClick={() => { close(); setNumbering(editor, v); }}>{label}</MenuItem>)}
+              <ListSplitJoin editor={editor} close={close} />
+            </>}
+          </MenuButton>
+          <IconButton icon={<AbcIcon />} title="Lettered list (a, b, c)" onClick={() => setNumbering(editor, 'a')} active={editor.isActive('orderedList') && numType(editor) === 'a'} />
+          <IconButton icon={<ListTodo size={ICON} />} title="Checklist" onClick={() => c().toggleTaskList().run()} active={editor.isActive('taskList')} />
+          <IconButton icon={<IndentDecrease size={ICON} />} title="Outdent — move back (Shift+Tab)" onClick={() => { editor.commands.focus(); indentLess(editor); }} />
+          <IconButton icon={<IndentIncrease size={ICON} />} title="Indent — move in (Tab)" onClick={() => { editor.commands.focus(); indentMore(editor); }} />
+        </span>
+        <span className="tb-group">
+          <MenuButton title="Insert" icon={<Plus size={ICON} />} active={editor.isActive('table')}>
+            {(close) => <>
+              <MenuItem onClick={() => { close(); c().insertTable({ rows: 3, cols: 3, withHeaderRow: false }).run(); }}><Table size={14} /> Table</MenuItem>
+              <MenuItem onClick={() => { close(); askLink(); }} active={editor.isActive('link')}><Link size={14} /> {editor.isActive('link') ? 'Edit link' : 'Link'}</MenuItem>
+              <MenuItem onClick={() => { close(); void pickFiles('image/*', true).then((f) => insertFiles(editor, note.id, f)).catch((e) => onError(errText(e))); }}><ImageIcon size={14} /> Picture</MenuItem>
+              <MenuItem onClick={() => { close(); void pickFiles('*/*', true).then((f) => insertFiles(editor, note.id, f)).catch((e) => onError(errText(e))); }}><Paperclip size={14} /> File or audio</MenuItem>
+              {editor.isActive('table') && <>
+                <div className="ch">Table</div>
+                <MenuItem onClick={() => { close(); c().addRowAfter().run(); }}>Add row</MenuItem>
+                <MenuItem onClick={() => { close(); c().addColumnAfter().run(); }}>Add column</MenuItem>
+                <MenuItem onClick={() => { close(); c().deleteRow().run(); }}>Delete row</MenuItem>
+                <MenuItem onClick={() => { close(); c().deleteColumn().run(); }}>Delete column</MenuItem>
+                <MenuItem onClick={() => { close(); c().deleteTable().run(); }}>Delete table</MenuItem>
+              </>}
+              {!isDesktop && <><div className="ch">Note</div><MenuItem onClick={() => { close(); onExport(); }}><Save size={14} /> Save this note as .pn</MenuItem></>}
+            </>}
+          </MenuButton>
+          <IconButton icon={<DividerIcon />} title="Add snap divider here — the note opens at this line, and the Snap button jumps back to it (one per note: adding it again moves it)" onClick={() => insertSnapDivider(editor)} />
+          <IconButton icon={<ArrowDownToLine size={ICON} />} title={hasSnap ? 'Snap — jump back to the snap divider' : 'Snap — this note has no snap divider yet (add one with the divider button)'}
+            disabled={!hasSnap} onClick={() => { if (scroller.current) scrollToSnap(scroller.current, true); }} />
+        </span>
+        <span className="tb-group">
+          <IconButton icon={<Undo2 size={ICON} />} title="Undo (Ctrl+Z)" onClick={() => c().undo().run()} disabled={!editor.can().undo()} />
+          <IconButton icon={<Redo2 size={ICON} />} title="Redo (Ctrl+Y)" onClick={() => c().redo().run()} disabled={!editor.can().redo()} />
+        </span>
       </div>}
       {loadIssues.length > 0 && <div className="warn">Some attachments couldn't be loaded: {loadIssues.join(' · ')}</div>}
       {ctxMenu && (
