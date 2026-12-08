@@ -25,7 +25,7 @@ import { errText } from '../lib/util';
 import { ArrowDownToLine, Bold, Gauge, Image as ImageIcon, IndentDecrease, IndentIncrease, Italic, Link, List, ListOrdered, ListTodo, Paperclip, Plus, Redo2, Save, Strikethrough, Table, Underline, Undo2 } from 'lucide-react';
 import { ColorMenu, IconButton, MenuButton, MenuItem, lastColor } from './ToolbarParts';
 import { SnapDivider, insertSnapDivider, scrollToSnap } from './SnapDivider';
-import { SPEED_MAX, SPEED_MIN, getScrollSpeed, getSmoothScroll, hasMouse, onScrollPrefs, setScrollSpeed, setSmoothScroll } from '../lib/smoothScroll';
+import { SPEED_MAX, SPEED_MIN, getScrollSpeed, getSmoothScroll, hasMouse, lastWheelKind, onScrollPrefs, setScrollSpeed, setSmoothScroll } from '../lib/smoothScroll';
 
 // Bullet lists remember their marker (disc, circle, square, dash, none) like OneNote.
 export const BULLET_STYLES = ['disc', 'circle', 'square', 'dash', 'none'] as const;
@@ -127,7 +127,8 @@ function ListSplitJoin({ editor, close }: { editor: TEditor; close: () => void }
 function ScrollSpeedMenu() {
   const [speed, setSpeed] = useState(getScrollSpeed);
   const [smooth, setSmooth] = useState(getSmoothScroll);
-  useEffect(() => onScrollPrefs(() => { setSpeed(getScrollSpeed()); setSmooth(getSmoothScroll()); }), []);
+  const [kind, setKind] = useState(lastWheelKind);
+  useEffect(() => onScrollPrefs(() => { setSpeed(getScrollSpeed()); setSmooth(getSmoothScroll()); setKind(lastWheelKind()); }), []);
   return (
     <div className="scroll-speed">
       <div className="ch">Mouse-wheel scrolling (this device)</div>
@@ -136,6 +137,9 @@ function ScrollSpeedMenu() {
           onChange={(e) => setScrollSpeed(Number(e.target.value))} />
         <span>Fast</span></div>
       <div className="ss-val">{Math.round(speed * 100)}%{speed !== 1 && <button className="mi" onClick={() => setScrollSpeed(1)}>Reset</button>}</div>
+      <div className="ss-test">{kind === 'wheel' ? '✓ Your scroll wheel is detected — scrolling is smoothed.'
+        : kind === 'trackpad' ? 'Last scroll looked like a trackpad (already smooth, left as is).'
+        : 'Turn your scroll wheel over the note to test.'}</div>
       <label className="mi"><input type="checkbox" checked={smooth} onChange={(e) => setSmoothScroll(e.target.checked)} /> Smooth (glide instead of jumping)</label>
     </div>
   );

@@ -25,13 +25,27 @@ export const onScrollPrefs = (fn: () => void) => { listeners.add(fn); return () 
 /** True on devices with a mouse (so the speed control is worth showing). */
 export const hasMouse = () => typeof matchMedia !== 'undefined' && matchMedia('(any-pointer: fine)').matches;
 
-// A mouse-wheel notch (not a trackpad): line-based deltas, or the classic 120-unit wheel steps.
-function isWheelNotch(e: WheelEvent): boolean {
-  if (e.deltaMode === 1) return true;
+// Decide whether an event is a scroll-wheel step (smooth it) or a trackpad/touch stream (already smooth: leave it).
+// 1.0.17 only accepted the standard 120-unit wheel step, which missed wheels whose driver sends other sizes
+// (Kensington trackball scroll rings, high-resolution wheels) — so the setting seemed to do nothing for them.
+export type WheelKind = 'wheel' | 'trackpad';
+let lastAt = 0;
+let lastKind: WheelKind | null = null;
+export const lastWheelKind = () => lastKind;
+function classify(e: WheelEvent): WheelKind {
+  const now = performance.now();
+  const gap = now - lastAt;
+  lastAt = now;
+  if (e.deltaMode === 1 || e.deltaMode === 2) return 'wheel';
   const legacy = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY;
-  return typeof legacy === 'number' && legacy !== 0 && legacy % 120 === 0;
+  if (typeof legacy === 'number' && legacy !== 0 && legacy % 120 === 0) return 'wheel';
+  // Mac trackpads: the legacy value is exactly 3× the delta
+  if (typeof legacy === 'number' && legacy !== 0 && Math.abs(Math.abs(legacy) - Math.abs(e.deltaY) * 3) < 1) return 'trackpad';
+  // A steady stream of small steps is a trackpad (or a driver that already smooths); separate bigger steps are a wheel
+  if (Math.abs(e.deltaY) < 16 && gap < 40) return 'trackpad';
+  if (!Number.isInteger(e.deltaY) && Math.abs(e.deltaY) < 16) return 'trackpad';
+  return 'wheel';
 }
-
 function scrollableParent(el: Element | null, dy: number): HTMLElement | null {
   for (let n = el as HTMLElement | null; n && n !== document.body; n = n.parentElement) {
     const st = getComputedStyle(n);
@@ -68,7 +82,10 @@ export function installSmoothScroll() {
   if (installed || typeof window === 'undefined') return;
   installed = true;
   window.addEventListener('wheel', (e) => {
-    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || !e.deltaY || !isWheelNotch(e)) return;
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || !e.deltaY) return;
+    lastKind = classify(e);
+    emit();
+    if (lastKind !== 'wheel') return;
     const speed = getScrollSpeed();
     const smooth = getSmoothScroll();
     if (!smooth && speed === 1) return; // plain browser behavior
