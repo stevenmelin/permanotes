@@ -261,7 +261,7 @@ check(/<Strikethrough /.test(ed16), 'strikethrough needs the S-with-a-line icon'
 const ss = r('src/lib/smoothScroll.ts');
 check(/installSmoothScroll\(\);/.test(r('src/main.tsx')), 'smooth scrolling is never installed');
 check(/passive: false/.test(ss) && /e\.preventDefault\(\)/.test(ss) && /classify\(e\)/.test(ss), 'wheel notches must be taken over (and trackpads left alone)');
-check(!/% 120 === 0\) return 'trackpad'/.test(ss) && /return 'wheel';\n\}/.test(ss), 'any wheel that is not clearly a trackpad must be smoothed (1.0.17 missed Kensington trackball scroll rings)');
+check(!/% 120 === 0\) return 'trackpad'/.test(ss) && /return 'wheel';\r?\n\}/.test(ss), 'any wheel that is not clearly a trackpad must be smoothed (1.0.17 missed Kensington trackball scroll rings)');
 check(/ss-test/.test(ed16) && /lastWheelKind/.test(ed16), 'the scroll menu must show whether the wheel was detected');
 check(/e\.ctrlKey/.test(ss), 'Ctrl+wheel must stay zoom, not scroll');
 check(/<ScrollSpeedMenu \/>/.test(ed16) && /setScrollSpeed\(/.test(ed16) && /isDesktop \|\| hasMouse\(\)/.test(ed16), 'scroll speed control missing from the ribbon');
