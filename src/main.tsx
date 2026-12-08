@@ -9,6 +9,7 @@ import { dailyBackup } from './lib/pnio';
 import { desktop, SOLO_NOTE } from './lib/platform';
 import { errText } from './lib/util';
 import { installPinchToTextSize } from './lib/viewprefs';
+import { installSmoothScroll } from './lib/smoothScroll';
 
 const root = document.getElementById('root')!;
 
@@ -24,6 +25,7 @@ window.addEventListener('unhandledrejection', (ev) => { console.error('Unhandled
 
 async function boot() {
   installPinchToTextSize();
+  installSmoothScroll();
   await requestPersistence();
   await load();
   createRoot(root).render(<StrictMode><App /></StrictMode>);

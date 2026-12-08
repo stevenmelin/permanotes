@@ -22,9 +22,10 @@ import { addAttachment, updateNote } from '../lib/store';
 import type { Note } from '../lib/types';
 import { pickFiles } from '../lib/platform';
 import { errText } from '../lib/util';
-import { ArrowDownToLine, Bold, Image as ImageIcon, IndentDecrease, IndentIncrease, Italic, Link, List, ListOrdered, ListTodo, Paperclip, Plus, Redo2, Save, Strikethrough, Table, Underline, Undo2 } from 'lucide-react';
+import { ArrowDownToLine, Bold, Gauge, Image as ImageIcon, IndentDecrease, IndentIncrease, Italic, Link, List, ListOrdered, ListTodo, Paperclip, Plus, Redo2, Save, Strikethrough, Table, Underline, Undo2 } from 'lucide-react';
 import { ColorMenu, IconButton, MenuButton, MenuItem, lastColor } from './ToolbarParts';
 import { SnapDivider, insertSnapDivider, scrollToSnap } from './SnapDivider';
+import { SPEED_MAX, SPEED_MIN, getScrollSpeed, getSmoothScroll, hasMouse, onScrollPrefs, setScrollSpeed, setSmoothScroll } from '../lib/smoothScroll';
 
 // Bullet lists remember their marker (disc, circle, square, dash, none) like OneNote.
 export const BULLET_STYLES = ['disc', 'circle', 'square', 'dash', 'none'] as const;
@@ -121,6 +122,23 @@ function ListSplitJoin({ editor, close }: { editor: TEditor; close: () => void }
     {split && <MenuItem onClick={() => { close(); editor.commands.focus(); splitListHere(editor); }}>Split list here (numbering restarts)</MenuItem>}
     {join && <MenuItem onClick={() => { close(); editor.commands.focus(); joinListAbove(editor); }}>Join with the list above</MenuItem>}
   </>;
+}
+
+function ScrollSpeedMenu() {
+  const [speed, setSpeed] = useState(getScrollSpeed);
+  const [smooth, setSmooth] = useState(getSmoothScroll);
+  useEffect(() => onScrollPrefs(() => { setSpeed(getScrollSpeed()); setSmooth(getSmoothScroll()); }), []);
+  return (
+    <div className="scroll-speed">
+      <div className="ch">Mouse-wheel scrolling (this device)</div>
+      <div className="ss-row"><span>Slow</span>
+        <input type="range" min={SPEED_MIN} max={SPEED_MAX} step={0.1} value={speed} aria-label="Scroll speed"
+          onChange={(e) => setScrollSpeed(Number(e.target.value))} />
+        <span>Fast</span></div>
+      <div className="ss-val">{Math.round(speed * 100)}%{speed !== 1 && <button className="mi" onClick={() => setScrollSpeed(1)}>Reset</button>}</div>
+      <label className="mi"><input type="checkbox" checked={smooth} onChange={(e) => setSmoothScroll(e.target.checked)} /> Smooth (glide instead of jumping)</label>
+    </div>
+  );
 }
 
 function noteHasSnap(editor: TEditor): boolean {
@@ -371,6 +389,11 @@ export function Editor({ note, onError, onExport, showToolbar, textWidth, onText
           <IconButton icon={<ArrowDownToLine size={ICON} />} title={hasSnap ? 'Snap — jump back to the snap divider' : 'Snap — this note has no snap divider yet (add one with the divider button)'}
             disabled={!hasSnap} onClick={() => { if (scroller.current) scrollToSnap(scroller.current, true); }} />
         </span>
+        {(isDesktop || hasMouse()) && <span className="tb-group">
+          <MenuButton title="Mouse-wheel scrolling — speed and smoothness" icon={<Gauge size={ICON} />}>
+            {() => <ScrollSpeedMenu />}
+          </MenuButton>
+        </span>}
         <span className="tb-group">
           <IconButton icon={<Undo2 size={ICON} />} title="Undo (Ctrl+Z)" onClick={() => c().undo().run()} disabled={!editor.can().undo()} />
           <IconButton icon={<Redo2 size={ICON} />} title="Redo (Ctrl+Y)" onClick={() => c().redo().run()} disabled={!editor.can().redo()} />

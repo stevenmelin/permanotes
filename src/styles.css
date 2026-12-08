@@ -233,3 +233,9 @@ mark.cv-ins { background: #a7e3a7; color: inherit; }
 .ProseMirror hr.snap-divider { border: 0; height: 0; border-top: 3px double var(--accent); margin: 14px 0; position: relative; overflow: visible; }
 .ProseMirror hr.snap-divider::after { content: 'snap'; position: absolute; right: 0; top: -9px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); background: var(--panel); padding: 0 4px; }
 .ProseMirror hr.snap-divider.ProseMirror-selectednode { outline: 2px solid var(--accent-soft); }
+.scroll-speed { min-width: 240px; padding-bottom: 4px; }
+.scroll-speed .ch { border-top: 0; margin-top: 0; }
+.scroll-speed .ss-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px 2px; font-size: 12px; color: var(--muted); }
+.scroll-speed .ss-row input { flex: 1; accent-color: var(--accent); }
+.scroll-speed .ss-val { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 13px; font-weight: 600; min-height: 26px; }
+.scroll-speed .ss-val .mi { padding: 2px 8px; font-weight: 400; color: var(--accent); }

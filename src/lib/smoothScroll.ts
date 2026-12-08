@@ -1,0 +1,82 @@
+// Smooth, adjustable mouse-wheel scrolling (each wheel notch glides instead of jumping).
+// Trackpads and touch screens already scroll smoothly, so they are left alone.
+
+const SPEED_KEY = 'pn.scrollSpeed';
+const SMOOTH_KEY = 'pn.smoothScroll';
+export const SPEED_MIN = 0.3, SPEED_MAX = 3;
+
+export function getScrollSpeed(): number {
+  const v = Number(localStorage.getItem(SPEED_KEY));
+  return Number.isFinite(v) && v >= SPEED_MIN && v <= SPEED_MAX ? v : 1;
+}
+export function setScrollSpeed(v: number) {
+  try { localStorage.setItem(SPEED_KEY, String(Math.min(SPEED_MAX, Math.max(SPEED_MIN, v)))); } catch { /* blocked storage: lasts this session */ }
+  emit();
+}
+export function getSmoothScroll(): boolean { return localStorage.getItem(SMOOTH_KEY) !== 'off'; }
+export function setSmoothScroll(on: boolean) {
+  try { localStorage.setItem(SMOOTH_KEY, on ? 'on' : 'off'); } catch { /* ignore */ }
+  emit();
+}
+const listeners = new Set<() => void>();
+const emit = () => { for (const l of listeners) l(); };
+export const onScrollPrefs = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
+
+/** True on devices with a mouse (so the speed control is worth showing). */
+export const hasMouse = () => typeof matchMedia !== 'undefined' && matchMedia('(any-pointer: fine)').matches;
+
+// A mouse-wheel notch (not a trackpad): line-based deltas, or the classic 120-unit wheel steps.
+function isWheelNotch(e: WheelEvent): boolean {
+  if (e.deltaMode === 1) return true;
+  const legacy = (e as WheelEvent & { wheelDeltaY?: number }).wheelDeltaY;
+  return typeof legacy === 'number' && legacy !== 0 && legacy % 120 === 0;
+}
+
+function scrollableParent(el: Element | null, dy: number): HTMLElement | null {
+  for (let n = el as HTMLElement | null; n && n !== document.body; n = n.parentElement) {
+    const st = getComputedStyle(n);
+    if (!/(auto|scroll|overlay)/.test(st.overflowY) || n.scrollHeight <= n.clientHeight + 1) continue;
+    if (n instanceof HTMLSelectElement || n instanceof HTMLTextAreaElement) return null; // let them scroll natively
+    const room = dy > 0 ? n.scrollHeight - n.clientHeight - n.scrollTop : n.scrollTop;
+    if (room > 0.5) return n;
+  }
+  return null;
+}
+
+type Anim = { target: number; raf: number };
+const anims = new WeakMap<HTMLElement, Anim>();
+
+function glide(el: HTMLElement, by: number) {
+  const max = el.scrollHeight - el.clientHeight;
+  let a = anims.get(el);
+  if (!a) { a = { target: el.scrollTop, raf: 0 }; anims.set(el, a); }
+  a.target = Math.max(0, Math.min(max, a.target + by));
+  if (a.raf) return;
+  const step = () => {
+    const cur = el.scrollTop;
+    const diff = a!.target - cur;
+    if (Math.abs(diff) < 0.6) { el.scrollTop = a!.target; a!.raf = 0; anims.delete(el); return; }
+    el.scrollTop = cur + diff * 0.2; // ease out: ~200 ms per notch
+    if (el.scrollTop === cur) { a!.raf = 0; anims.delete(el); return; } // hit an edge
+    a!.raf = requestAnimationFrame(step);
+  };
+  a.raf = requestAnimationFrame(step);
+}
+
+let installed = false;
+export function installSmoothScroll() {
+  if (installed || typeof window === 'undefined') return;
+  installed = true;
+  window.addEventListener('wheel', (e) => {
+    if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || !e.deltaY || !isWheelNotch(e)) return;
+    const speed = getScrollSpeed();
+    const smooth = getSmoothScroll();
+    if (!smooth && speed === 1) return; // plain browser behavior
+    const el = scrollableParent(e.target as Element, e.deltaY);
+    if (!el) return;
+    e.preventDefault();
+    const px = (e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY) * speed;
+    if (smooth) glide(el, px);
+    else el.scrollTop += px;
+  }, { passive: false });
+}

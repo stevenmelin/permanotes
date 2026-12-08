@@ -256,6 +256,13 @@ check(/insertSnapDivider\(editor\)/.test(ed16) && /scrollToSnap\(scroller\.curre
 check(/snappedThisSession/.test(ed16) && /scrollToSnap\(el, false\)/.test(ed16), 'opening a note must jump to its snap divider');
 check(/={10,}/.test(snap), 'notes without a snap divider should snap to a typed ========== line');
 check(/<Strikethrough /.test(ed16), 'strikethrough needs the S-with-a-line icon');
+
+// 1.0.17: smooth, adjustable mouse-wheel scrolling
+const ss = r('src/lib/smoothScroll.ts');
+check(/installSmoothScroll\(\);/.test(r('src/main.tsx')), 'smooth scrolling is never installed');
+check(/passive: false/.test(ss) && /e\.preventDefault\(\)/.test(ss) && /isWheelNotch/.test(ss), 'wheel notches must be taken over (and trackpads left alone)');
+check(/e\.ctrlKey/.test(ss), 'Ctrl+wheel must stay zoom, not scroll');
+check(/<ScrollSpeedMenu \/>/.test(ed16) && /setScrollSpeed\(/.test(ed16) && /isDesktop \|\| hasMouse\(\)/.test(ed16), 'scroll speed control missing from the ribbon');
 check(!/notes\.some\(\(n\) => !n\.tags\.includes\('onenote'\)\)\) continue/.test(store2), 'one non-OneNote note must not block removing the OneNote folders (1.0.12 bug)');
 check(/\(desktop \|\| !narrow/.test(app2), 'tabs must show in a narrow desktop window (1.0.12 hid them)');
 
