@@ -1,18 +1,41 @@
 // Smooth, adjustable mouse-wheel scrolling (each wheel notch glides instead of jumping).
 // Trackpads and touch screens already scroll smoothly, so they are left alone.
 
-const SPEED_KEY = 'pn.scrollSpeed';
+const PCT_KEY = 'pn.scrollPct';      // 1.0.19+: the slider's 1–100 %
+const OLD_SPEED_KEY = 'pn.scrollSpeed'; // 1.0.17–1.0.18: a 0.3×–3× multiplier
 const SMOOTH_KEY = 'pn.smoothScroll';
-export const SPEED_MIN = 0.3, SPEED_MAX = 3;
+// 50 % = the 0.3× setting Steven picked in 1.0.18; the scale is linear, so 100 % = 0.6×, 1 % = 0.006×
+export const PCT_MIN = 1, PCT_MAX = 100, PCT_FACTORY = 40;
+const DEFAULT_KEY = 'pn.scrollPctDefault'; // "Use as my default" in the scroll menu
+const MULT_PER_PCT = 0.3 / 50;
 
-export function getScrollSpeed(): number {
-  const v = Number(localStorage.getItem(SPEED_KEY));
-  return Number.isFinite(v) && v >= SPEED_MIN && v <= SPEED_MAX ? v : 1;
+export function getScrollPct(): number {
+  const raw = localStorage.getItem(PCT_KEY);
+  if (raw != null) {
+    const v = Math.round(Number(raw));
+    if (Number.isFinite(v) && v >= PCT_MIN && v <= PCT_MAX) return v;
+  }
+  const old = Number(localStorage.getItem(OLD_SPEED_KEY)); // carry a 1.0.17/1.0.18 setting over
+  if (localStorage.getItem(OLD_SPEED_KEY) != null && Number.isFinite(old) && old > 0) {
+    return Math.min(PCT_MAX, Math.max(PCT_MIN, Math.round(old / MULT_PER_PCT)));
+  }
+  return getDefaultPct();
 }
-export function setScrollSpeed(v: number) {
-  try { localStorage.setItem(SPEED_KEY, String(Math.min(SPEED_MAX, Math.max(SPEED_MIN, v)))); } catch { /* blocked storage: lasts this session */ }
+export function setScrollPct(v: number) {
+  try { localStorage.setItem(PCT_KEY, String(Math.min(PCT_MAX, Math.max(PCT_MIN, Math.round(v))))); } catch { /* blocked storage: lasts this session */ }
   emit();
 }
+/** The default this device resets to: the user's own (if set) or 40 %. */
+export function getDefaultPct(): number {
+  const v = Math.round(Number(localStorage.getItem(DEFAULT_KEY)));
+  return Number.isFinite(v) && v >= PCT_MIN && v <= PCT_MAX ? v : PCT_FACTORY;
+}
+export function setDefaultPct(v: number | null) {
+  try { if (v == null) localStorage.removeItem(DEFAULT_KEY); else localStorage.setItem(DEFAULT_KEY, String(Math.round(v))); } catch { /* ignore */ }
+  emit();
+}
+/** Distance multiplier applied to each wheel step. */
+export const getScrollSpeed = () => getScrollPct() * MULT_PER_PCT;
 export function getSmoothScroll(): boolean { return localStorage.getItem(SMOOTH_KEY) !== 'off'; }
 export function setSmoothScroll(on: boolean) {
   try { localStorage.setItem(SMOOTH_KEY, on ? 'on' : 'off'); } catch { /* ignore */ }
@@ -88,7 +111,6 @@ export function installSmoothScroll() {
     if (lastKind !== 'wheel') return;
     const speed = getScrollSpeed();
     const smooth = getSmoothScroll();
-    if (!smooth && speed === 1) return; // plain browser behavior
     const el = scrollableParent(e.target as Element, e.deltaY);
     if (!el) return;
     e.preventDefault();

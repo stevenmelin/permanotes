@@ -263,8 +263,11 @@ check(/installSmoothScroll\(\);/.test(r('src/main.tsx')), 'smooth scrolling is n
 check(/passive: false/.test(ss) && /e\.preventDefault\(\)/.test(ss) && /classify\(e\)/.test(ss), 'wheel notches must be taken over (and trackpads left alone)');
 check(!/% 120 === 0\) return 'trackpad'/.test(ss) && /return 'wheel';\r?\n\}/.test(ss), 'any wheel that is not clearly a trackpad must be smoothed (1.0.17 missed Kensington trackball scroll rings)');
 check(/ss-test/.test(ed16) && /lastWheelKind/.test(ed16), 'the scroll menu must show whether the wheel was detected');
+check(/PCT_MIN = 1, PCT_MAX = 100, PCT_FACTORY = 40/.test(ss) && /0\.3 \/ 50/.test(ss), 'scroll speed is 1–100 % (50 % = the old 30 %, 0.3×), default 40 %');
+check(/setDefaultPct\(e\.target\.checked \? speed : null\)/.test(ed16) && /setScrollPct\(def\)/.test(ed16), 'scroll menu needs "make this my default" and Reset must go to that default');
+check(/OLD_SPEED_KEY/.test(ss), 'a speed chosen in 1.0.17/1.0.18 must carry over to the new scale');
 check(/e\.ctrlKey/.test(ss), 'Ctrl+wheel must stay zoom, not scroll');
-check(/<ScrollSpeedMenu \/>/.test(ed16) && /setScrollSpeed\(/.test(ed16) && /isDesktop \|\| hasMouse\(\)/.test(ed16), 'scroll speed control missing from the ribbon');
+check(/<ScrollSpeedMenu \/>/.test(ed16) && /setScrollPct\(/.test(ed16) && /isDesktop \|\| hasMouse\(\)/.test(ed16), 'scroll speed control missing from the ribbon');
 check(!/notes\.some\(\(n\) => !n\.tags\.includes\('onenote'\)\)\) continue/.test(store2), 'one non-OneNote note must not block removing the OneNote folders (1.0.12 bug)');
 check(/\(desktop \|\| !narrow/.test(app2), 'tabs must show in a narrow desktop window (1.0.12 hid them)');
 

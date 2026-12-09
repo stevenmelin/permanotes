@@ -25,7 +25,7 @@ import { errText } from '../lib/util';
 import { ArrowDownToLine, Bold, Gauge, Image as ImageIcon, IndentDecrease, IndentIncrease, Italic, Link, List, ListOrdered, ListTodo, Paperclip, Plus, Redo2, Save, Strikethrough, Table, Underline, Undo2 } from 'lucide-react';
 import { ColorMenu, IconButton, MenuButton, MenuItem, lastColor } from './ToolbarParts';
 import { SnapDivider, insertSnapDivider, scrollToSnap } from './SnapDivider';
-import { SPEED_MAX, SPEED_MIN, getScrollSpeed, getSmoothScroll, hasMouse, lastWheelKind, onScrollPrefs, setScrollSpeed, setSmoothScroll } from '../lib/smoothScroll';
+import { PCT_FACTORY, PCT_MAX, PCT_MIN, getDefaultPct, getScrollPct, setDefaultPct, getSmoothScroll, hasMouse, lastWheelKind, onScrollPrefs, setScrollPct, setSmoothScroll } from '../lib/smoothScroll';
 
 // Bullet lists remember their marker (disc, circle, square, dash, none) like OneNote.
 export const BULLET_STYLES = ['disc', 'circle', 'square', 'dash', 'none'] as const;
@@ -125,18 +125,21 @@ function ListSplitJoin({ editor, close }: { editor: TEditor; close: () => void }
 }
 
 function ScrollSpeedMenu() {
-  const [speed, setSpeed] = useState(getScrollSpeed);
+  const [speed, setSpeed] = useState(getScrollPct);
   const [smooth, setSmooth] = useState(getSmoothScroll);
+  const [def, setDef] = useState(getDefaultPct);
   const [kind, setKind] = useState(lastWheelKind);
-  useEffect(() => onScrollPrefs(() => { setSpeed(getScrollSpeed()); setSmooth(getSmoothScroll()); setKind(lastWheelKind()); }), []);
+  useEffect(() => onScrollPrefs(() => { setSpeed(getScrollPct()); setDef(getDefaultPct()); setSmooth(getSmoothScroll()); setKind(lastWheelKind()); }), []);
   return (
     <div className="scroll-speed">
       <div className="ch">Mouse-wheel scrolling (this device)</div>
       <div className="ss-row"><span>Slow</span>
-        <input type="range" min={SPEED_MIN} max={SPEED_MAX} step={0.1} value={speed} aria-label="Scroll speed"
-          onChange={(e) => setScrollSpeed(Number(e.target.value))} />
+        <input type="range" min={PCT_MIN} max={PCT_MAX} step={1} value={speed} aria-label="Scroll speed"
+          onChange={(e) => setScrollPct(Number(e.target.value))} />
         <span>Fast</span></div>
-      <div className="ss-val">{Math.round(speed * 100)}%{speed !== 1 && <button className="mi" onClick={() => setScrollSpeed(1)}>Reset</button>}</div>
+      <div className="ss-val">{speed}%{speed !== def && <button className="mi" onClick={() => setScrollPct(def)}>Reset to {def}%</button>}</div>
+      <label className="mi"><input type="checkbox" checked={speed === def}
+        onChange={(e) => setDefaultPct(e.target.checked ? speed : null)} /> {speed === def ? `${def}% is your default` : `Make ${speed}% my default`}</label>
       <div className="ss-test">{kind === 'wheel' ? '✓ Your scroll wheel is detected — scrolling is smoothed.'
         : kind === 'trackpad' ? 'Last scroll looked like a trackpad (already smooth, left as is).'
         : 'Turn your scroll wheel over the note to test.'}</div>
